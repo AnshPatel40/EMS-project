@@ -1,0 +1,331 @@
+================================================================================
+     EMS CORE — SYSTEM ARCHITECTURE, PROCESS FLOWCHARTS & DEPLOYMENT GUIDE
+================================================================================
+
+This document contains full 2D structural architectural diagrams, cyclic process
+flowcharts, and step-by-step instructions for deploying EMS (Employee Management
+System) as both a Web Application and a Mobile Application (PWA / Android APK / iOS App).
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+ 1. 2D SYSTEM ARCHITECTURE & COMPONENT DIAGRAM
+ 2. CYCLIC BUSINESS PROCESS FLOWCHART (PAYROLL LIFECYCLE)
+ 3. CYCLIC CI/CD & DEPLOYMENT PIPELINE FLOWCHART
+ 4. PRE-DEPLOYMENT BUILD CHECK
+ 5. SECTION 1: WEB APPLICATION DEPLOYMENT (VERCEL / NETLIFY / CLOUDFLARE)
+ 6. SECTION 2: MOBILE PWA DEPLOYMENT (INSTANT INSTALL ON IPHONE & ANDROID)
+ 7. SECTION 3: NATIVE MOBILE APP BUILD (ANDROID APK & IOS APP VIA CAPACITOR)
+ 8. TROUBLESHOOTING & PERSISTENCE NOTES
+
+================================================================================
+1. 2D SYSTEM ARCHITECTURE & COMPONENT DIAGRAM
+================================================================================
+
++------------------------------------------------------------------------------+
+|                           CLIENT / PRESENTATION LAYER                        |
+|                                                                              |
+|  +-----------------------------------+  +---------------------------------+  |
+|  |     DESKTOP VIEW (Width >768px)   |  |   MOBILE VIEW (Width <=768px)   |  |
+|  |  * Left Sidebar Navigation        |  |  * Bottom Glass Navigation Bar  |  |
+|  |  * Sticky Attendance Matrix Table |  |  * Employee Accordion Day Grid  |  |
+|  |  * Centered Glass Modals          |  |  * Native Bottom Sheet Modals   |  |
+|  |  * Multicolumn Data Tables        |  |  * Mobile Card Stack Views      |  |
+|  +-----------------------------------+  +---------------------------------+  |
++--------------------------------------++--------------------------------------+
+                                       ||
+                                       || [User Interactions / Event Triggers]
+                                       \/
++------------------------------------------------------------------------------+
+|                         APPLICATION & VALIDATION LAYER                       |
+|                                                                              |
+|  +------------------------------------------------------------------------+  |
+|  |                         FORM VALIDATION ENGINE                         |  |
+|  |  * GST Validation  : 15-char Regex (27AAPFU0939F1ZV) Mandatory           |  |
+|  |  * Aadhar Card     : Exactly 12 Numeric Digits + Uniqueness Check      |  |
+|  |  * Salary & Advance: Amount >0 & <= Base Salary Cap                        |  |
+|  |  * Date Validation : Future-date prevention & Deduction Month Range      |  |
+|  +------------------------------------------------------------------------+  |
+|                                      ||                                      |
+|  +------------------------------------------------------------------------+  |
+|  |                         EXCEL EXPORT ENGINE                            |  |
+|  |  * ExcelJS Generator : Styled Headers, Formulas, Summary Cards         |  |
+|  |  * Confetti Engine   : Visual Completion Feedback                      |  |
+|  +------------------------------------------------------------------------+  |
++--------------------------------------++--------------------------------------+
+                                       ||
+                                       || [Reactive Live Data Pipeline]
+                                       \/
++------------------------------------------------------------------------------+
+|                     LIVE REACTIVE LAYER (Dexie useLiveQuery)                 |
+|                                                                              |
+|  * Listens to IndexedDB Mutations in Real-Time (Zero Page Refresh)           |
+|  * Auto-computes Gross Payroll, Net Pay, Attendance Rates, & Payslips        |
++--------------------------------------++--------------------------------------+
+                                       ||
+                                       || [IndexedDB Transactions]
+                                       \/
++------------------------------------------------------------------------------+
+|                      OFFLINE PERSISTENCE LAYER (IndexedDB v2)                |
+|                                                                              |
+|  +------------------+  +------------------+  +----------------------------+  |
+|  |   companies DB   |  |   employees DB   |  |   attendance & tx DB       |  |
+|  |  * id (pk)       |  |  * id (pk)       |  |  * employeeId              |  |
+|  |  * name          |  |  * companyId     |  |  * date & status (P/H/A)   |  |
+|  |  * gstNumber (unique)|  * aadhar (unique)|  * advanceAmount & month     |  |
+|  +------------------+  +------------------+  +----------------------------+  |
++------------------------------------------------------------------------------+
+
+================================================================================
+2. CYCLIC BUSINESS PROCESS FLOWCHART (PAYROLL LIFECYCLE)
+================================================================================
+
+The following 2D cyclic diagram depicts the continuous operational loop of EMS:
+
+     +------------------------------------------------------------------+
+     |                                                                  |
+     |              [STEP 1: CORPORATE CLIENT ONBOARDING]               |
+     |            Register Client Company with 15-char GST              |
+     |                                                                  |
+     +--------------------------------+---------------------------------+
+                                      |
+                                      | [Company Profile Created]
+                                      \/
+     +------------------------------------------------------------------+
+     |                                                                  |
+     |              [STEP 2: WORKER PROFILE ENROLLMENT]                 |
+     |         Register Employees with Aadhar (12-digit) & Salary       |
+     |                                                                  |
+     +--------------------------------+---------------------------------+
+                                      |
+                                      | [Staff Assigned to Company]
+                                      \/
+     +------------------------------------------------------------------+
+     |                                                                  |
+     |              [STEP 3: DAILY ATTENDANCE LOGGING]                  |
+     |         Mark Present (1.0), Half Day (0.5), or Absent (0.0)       |
+     |         via Desktop Matrix or Mobile Accordion Calendar          |
+     |                                                                  |
+     +--------------------------------+---------------------------------+
+                                      |
+                                      | [Auto-Calculates Days Attended]
+                                      \/
+     +------------------------------------------------------------------+
+     |                                                                  |
+     |              [STEP 4: CASH ADVANCE MANAGEMENT]                   |
+     |         Record Advances with Deduction Month & Salary Cap        |
+     |                                                                  |
+     +--------------------------------+---------------------------------+
+                                      |
+                                      | [Deductions Staged for Payroll]
+                                      \/
+     +------------------------------------------------------------------+
+     |                                                                  |
+     |              [STEP 5: LIVE PAYROLL AGGREGATION]                  |
+     |         Real-time Calculation of Gross Earned, Net Payable,      |
+     |         Advances Recovered & Executive Dashboard Metrics         |
+     |                                                                  |
+     +--------------------------------+---------------------------------+
+                                      |
+                                      | [Month-End Reconciliation]
+                                      \/
+     +------------------------------------------------------------------+
+     |                                                                  |
+     |              [STEP 6: EXCEL REPORT & RECONCILIATION]             |
+     |         Export Styled Payroll Workbook + Reset for New Month     |
+     |                                                                  |
+     +--------------------------------+---------------------------------+
+                                      |
+                                      +---------------------------------+
+                                                                        |
+                                  [Loops into Next Monthly Cycle] <-----+
+
+================================================================================
+3. CYCLIC CI/CD & DEPLOYMENT PIPELINE FLOWCHART
+================================================================================
+
+                     +-----------------------------------+
+                     |       DEVELOPMENT SOURCE CODE     |
+                     |       React 19 + Vite + Dexie     |
+                     +-----------------+-----------------+
+                                       |
+                                       | [Code Commits & Edits]
+                                       \/
+                     +-----------------------------------+
+                     |       PRODUCTION BUILD ENGINE     |
+                     |          `npm run build`          |
+                     +-----------------+-----------------+
+                                       |
+                                       | [Generates Static Bundle & Service Worker]
+                                       \/
+                     +-----------------------------------+
+                     |       DISTRIBUTION ARTIFACTS      |
+                     |  dist/index.html, sw.js, manifest |
+                     +-----------------+-----------------+
+                                       |
+                                       +-----------------------+
+                                       |                       |
+                                       \/                      \/
+                     +-------------------+   +--------------------+
+                     |   WEB HOSTING     |   |   NATIVE CAPACITOR |
+                     | (Vercel/Netlify)  |   |   (Android & iOS)  |
+                     +---------+---------+   +---------+----------+
+                               |                       |
+                               | [HTTPS Web Live]      | [Build APK / IPA]
+                               \/                      \/
+                     +-----------------------------------+
+                     |       CLIENT DEVICE PERSISTENCE   |
+                     |  PWA Install / Native App Execution|
+                     |  IndexedDB Offline Live Sync Engine|
+                     +-----------------+-----------------+
+                                       |
+                                       | [User Feedback & Continuous Iteration]
+                                       +-----------------------+
+                                                               |
+                                  [Loops back to Development] <+
+
+================================================================================
+4. PRE-DEPLOYMENT BUILD CHECK
+================================================================================
+
+Before deploying to any web host or app store, verify that your project builds
+without any errors locally.
+
+Steps:
+  1. Open Terminal in the project root directory (/Users/patelansh/Desktop/EMS).
+  2. Run the build command:
+     
+     npm run build
+
+  3. Confirm that a "dist/" folder is generated with index.html, assets, sw.js,
+     and manifest.webmanifest.
+
+================================================================================
+5. SECTION 1: WEB APPLICATION DEPLOYMENT
+================================================================================
+
+EMS can be hosted for free on top cloud platforms with free SSL/HTTPS (required for PWA).
+
+--------------------------------------------------------------------------------
+OPTION A: VERCEL (RECOMMENDED — 1-CLICK DEPLOYMENT)
+--------------------------------------------------------------------------------
+Vercel offers automated deployment from GitHub/Git repository.
+
+Step-by-Step Instructions:
+  1. Push your project to a GitHub repository:
+     git init
+     git add .
+     git commit -m "Initial EMS build"
+     git remote add origin https://github.com/YOUR_USERNAME/EMS.git
+     git push -u origin main
+
+  2. Go to https://vercel.com and sign in with GitHub.
+  3. Click "Add New Project" -> Import your "EMS" repository.
+  4. Build Settings:
+     - Framework Preset: Vite
+     - Build Command: npm run build
+     - Output Directory: dist
+  5. Click "Deploy".
+  6. Done! Your website URL will be live (e.g., https://ems-core.vercel.app).
+
+--------------------------------------------------------------------------------
+OPTION B: NETLIFY
+--------------------------------------------------------------------------------
+  1. Go to https://app.netlify.com and log in.
+  2. Drag and drop the "dist" folder generated from `npm run build` directly onto the Netlify dashboard.
+  3. Or connect your GitHub repository:
+     - Build command: npm run build
+     - Publish directory: dist
+  4. Done! Your live URL (e.g., https://ems-core.netlify.app) will be active.
+
+--------------------------------------------------------------------------------
+OPTION C: CLOUDFLARE PAGES / GITHUB PAGES
+--------------------------------------------------------------------------------
+  1. Cloudflare Pages: Create project -> Connect Git repo -> Build command: npm run build -> Output: dist.
+  2. GitHub Pages: Install `gh-pages` (`npm i -D gh-pages`), add script `"deploy": "gh-pages -d dist"`, run `npm run build && npm run deploy`.
+
+================================================================================
+6. SECTION 2: MOBILE PWA DEPLOYMENT (INSTANT INSTALLATION)
+================================================================================
+
+EMS is equipped with Progressive Web App (PWA) capabilities (`vite-plugin-pwa` + Service Worker).
+Once deployed to a Web URL (e.g., Vercel/Netlify), users can install EMS directly
+onto their Android phone or iPhone like a native app with an icon on their home screen!
+
+--------------------------------------------------------------------------------
+INSTALLATION ON ANDROID (GOOGLE CHROME):
+--------------------------------------------------------------------------------
+  1. Open your live web URL (e.g., https://ems-core.vercel.app) in Chrome on Android.
+  2. A banner at the bottom will say "Add EMS Core to Home Screen" -> Tap "Install".
+  3. Alternatively, tap the 3-dot menu icon in top right -> Select "Install App" or "Add to Home screen".
+  4. The EMS app icon will now appear on your phone home screen!
+  5. It opens in a standalone full-screen window with offline support and zero browser bars.
+
+--------------------------------------------------------------------------------
+INSTALLATION ON IPHONE / IPAD (APPLE SAFARI):
+--------------------------------------------------------------------------------
+  1. Open your live web URL in Safari on iPhone/iPad.
+  2. Tap the "Share" button (rectangle with upward arrow at bottom of screen).
+  3. Scroll down and tap "Add to Home Screen".
+  4. Tap "Add" in the top right corner.
+  5. The EMS app icon is added to your iOS home screen!
+
+================================================================================
+7. SECTION 3: NATIVE MOBILE APP BUILD (ANDROID APK & IOS APP)
+================================================================================
+
+If you want to generate a standalone Android APK file or iOS Xcode project to publish
+to Google Play Store / Apple App Store, use Capacitor JS.
+
+--------------------------------------------------------------------------------
+STEP-BY-STEP CAPACITOR SETUP:
+--------------------------------------------------------------------------------
+
+Step 1: Install Capacitor CLI & Core
+  Run in terminal:
+  npm install @capacitor/core
+  npm install -D @capacitor/cli
+
+Step 2: Initialize Capacitor Configuration
+  Run in terminal:
+  npx cap init "EMS Core" "com.agency.emscore" --web-dir "dist"
+
+Step 3: Add Android & iOS Platforms
+  Run in terminal:
+  npm install @capacitor/android @capacitor/ios
+  npx cap add android
+  npx cap add ios
+
+Step 4: Build Web Assets & Copy to Native Platforms
+  Run in terminal:
+  npm run build
+  npx cap copy
+
+Step 5: Generate Android APK (via Android Studio)
+  1. Run: npx cap open android
+  2. Android Studio will open automatically with your project.
+  3. In Android Studio menu: Go to Build -> Build Bundle(s) / APK(s) -> Build APK(s).
+  4. Download the generated `app-debug.apk` or `app-release.apk` to install on any Android phone!
+
+Step 6: Generate iOS App Bundle (via Xcode on macOS)
+  1. Run: npx cap open ios
+  2. Xcode will open with your iOS runner.
+  3. Select your development team and target device.
+  4. Click Product -> Archive / Build to create your iOS app.
+
+================================================================================
+8. TROUBLESHOOTING & PERSISTENCE NOTES
+================================================================================
+
+1. HTTPS Requirement:
+   Service workers and PWA manifests require SSL/HTTPS. Vercel and Netlify automatically provide free SSL certificates.
+
+2. Data Persistence:
+   EMS uses IndexedDB (via Dexie.js). All employee records, company profiles, attendance, and advances are safely stored on the client device's persistent storage.
+
+3. Offline Usage:
+   Once loaded or installed, EMS functions completely offline without internet connectivity.
+
+================================================================================
+                              HAPPY DEPLOYING!
+================================================================================
